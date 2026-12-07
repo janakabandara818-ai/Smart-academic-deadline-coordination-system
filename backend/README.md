@@ -1,7 +1,20 @@
 # Backend prototype
 
-The Sprint 1 backend uses labelled sample fixtures, with three modules and five
-deadlines. It does not connect to live Moodle or require credentials.
+The backend starts with labelled sample fixtures, with three modules and five
+deadlines. Since Sprint 2, lecturers can also create deadlines through
+`POST /api/deadlines`. New deadlines are kept in server memory (sandbox data) and
+reset when the server restarts; Firestore persistence is planned for Sprint 3.
+It does not connect to live Moodle or require credentials.
+
+With npm instead of Bun:
+
+```bash
+cd backend
+npm install
+cp .env.example .env     # Windows: copy .env.example .env
+npm run dev              # http://localhost:5030
+npm test
+```
 
 Install Bun and Node.js (validated with Bun 1.4.4 and Node 24.22.0), then run from
 the repository root:
@@ -35,6 +48,19 @@ or bracketed `moduleId` parameters select all records. Module IDs accept
 surrounding whitespace and case differences; the `all` keyword accepts case
 differences but must have no surrounding whitespace.
 
+To create a deadline (Sprint 2):
+
+```bash
+curl -X POST http://127.0.0.1:5030/api/deadlines \
+  -H 'Content-Type: application/json' \
+  -d '{"moduleId":"EE2101","title":"Signals Lab","type":"Lab","complexity":"Medium","date":"2026-11-19","time":"17:00"}'
+```
+
+A valid deadline returns HTTP 201 with the saved `deadline`. Invalid data, such as
+an impossible date (`2026-02-30`) or an unknown module, returns HTTP 400 with a
+`details` list naming each wrong field. Full request and response examples are in
+[the API contract](../docs/api-contract.md).
+
 Malformed JSON returns HTTP 400 with a safe JSON error. Other request-parser
 errors retain their HTTP status without exposing internal error details. JSON
 bodies are limited to 16 KB. Unsupported routes and methods return HTTP 404.
@@ -46,7 +72,9 @@ bun run test
 bun test tests/deadlineService.test.js
 ```
 
-The first command runs the package test script using Node; the second explicitly
-runs all five service tests with Bun. No lint script is configured. See
+The first command runs the package test script using Node (service tests, the
+empty-dataset API test and the create-deadline API tests); the second explicitly
+runs the five service tests with Bun. GitHub Actions runs `npm test` on every push
+and pull request to `develop` or `main`. No lint script is configured. See
 [the backend QA report](../qa/SADC-57/backend/REPORT.md) for API regression commands
 and empty-dataset HTTP coverage.
