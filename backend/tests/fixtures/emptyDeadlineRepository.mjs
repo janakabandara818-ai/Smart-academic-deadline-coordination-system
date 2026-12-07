@@ -7,3 +7,7 @@ export function findAllDeadlines() {
 export function findAllModules() {
   return modules;
 }
+
+export function saveDeadline(input) {
+  return { id: 'test', ...input };
+}
