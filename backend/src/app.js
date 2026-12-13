@@ -8,6 +8,7 @@ import { getModules } from './controllers/deadlineController.js';
 const app = express();
 
 const PORT = process.env.PORT || 5030;
+const HOST = process.env.HOST || '127.0.0.1';
 const FRONTEND_ORIGIN =
   process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
 
@@ -35,7 +36,18 @@ app.use((error, req, res, next) => {
   res.status(status).json({ error: message });
 });
 
-// Local development only (Sprint 1 sample-data prototype)
-export const server = app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Backend running at http://localhost:${PORT}`);
+export const server = app.listen(PORT, HOST, () => {
+  console.log(`Backend listening on ${HOST}:${server.address().port}`);
 });
+
+function shutdown() {
+  server.close(error => {
+    if (error) {
+      console.error('Backend shutdown failed:', error.message);
+      process.exitCode = 1;
+    }
+  });
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
