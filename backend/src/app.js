@@ -36,7 +36,7 @@ app.use((error, req, res, next) => {
   res.status(status).json({ error: message });
 });
 
-const server = app.listen(PORT, HOST, () => {
+export const server = app.listen(PORT, HOST, () => {
   console.log(`Backend listening on ${HOST}:${server.address().port}`);
 });
 
