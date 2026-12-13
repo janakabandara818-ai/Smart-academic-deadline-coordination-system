@@ -1,0 +1,23 @@
+services:
+  frontend:
+    image: "${FRONTEND_IMAGE:-sadcs-frontend:local}"
+    platform: linux/amd64
+    build:
+      context: ./frontend
+      args:
+        REVISION: "${IMAGE_REVISION:-unknown}"
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+  backend:
+    image: "${BACKEND_IMAGE:-sadcs-backend:local}"
+    platform: linux/amd64
+    build:
+      context: ./backend
+      args:
+        REVISION: "${IMAGE_REVISION:-unknown}"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "5030"
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}"
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-5030}:5030"

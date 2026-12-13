@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$SCENARIO" == stale || ("$SCENARIO" == advanced && -e "$MOCK_STATE/main-checked") ]]; then
+  printf '%040d\n' 2
+else
+  touch "$MOCK_STATE/main-checked"
+  printf '%s\n' "$GITHUB_SHA"
+fi
