@@ -1,0 +1,19 @@
+**
+!package.json
+!package-lock.json
+!src/
+!src/**
+
+# Keep sensitive files out even under allowlisted source and asset directories.
+**/.env*
+**/.npmrc
+**/.git
+**/.git/**
+**/*.local
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*service-account*.json
+**/*firebase-adminsdk*.json
+**/serviceAccountKey.json
