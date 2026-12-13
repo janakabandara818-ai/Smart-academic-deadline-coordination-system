@@ -1,80 +1,193 @@
-import { useState } from "react";
+
+import { useCallback, useEffect, useState } from "react";
 import { AppContext } from "./useApp";
 import {
-  initialDeadlines,
   initialModules,
   initialNotifications,
   initialUsers,
 } from "../data/mockData";
 
+// Sprint 2 local backend API
+const API_BASE = "http://localhost:5030";
+
+// Send requests to the backend
+async function requestJson(path, options = {}) {
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}${path}`, options);
+  } catch {
+    throw new Error(
+      "Cannot connect to the backend. Make sure it is running on localhost:5030."
+    );
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const details = Array.isArray(data.details)
+      ? data.details.map((item) => item.message).join("; ")
+      : "";
+
+    throw new Error(
+      details || data.error || `API request failed (${response.status}).`
+    );
+  }
+
+  return data;
+}
+
 export function AppProvider({ children }) {
   const [role, setRole] = useState("Lecturer");
-  const [deadlines, setDeadlines] = useState(initialDeadlines);
+
+  // Deadlines are loaded from the backend
+  const [deadlines, setDeadlines] = useState([]);
   const [modules, setModules] = useState(initialModules);
+
   const [users, setUsers] = useState(initialUsers);
-  const [notifications, setNotifications] = useState(initialNotifications);
+
+  const [notifications, setNotifications] = useState(
+    initialNotifications
+  );
+
   const [proposal, setProposal] = useState(null);
+
+  // API loading and error states
+  const [isLoading, setIsLoading] = useState(true);
+  const [apiError, setApiError] = useState("");
+
   const [preferences, setPreferences] = useState({
     email: true,
     deadlineUpdates: true,
     weeklySummary: false,
   });
+
   const [toast, setToast] = useState("");
+
   const [systemSettings, setSystemSettings] = useState({
     academicYear: "2026/2027",
     semester: "Semester 1",
     reminders: true,
   });
-  const notify = (message) => setToast(message);
-  const addDeadline = (draft) => {
-    const deadline = {
-      ...draft,
-      id: `d-${crypto.randomUUID()}`,
-      time: "23:59",
-      source: "SADCS demo",
-      description:
-        "A locally coordinated deadline. This change is stored in this demo session only.",
-    };
+
+  const notify = (message) => {
+    setToast(message);
+  };
+
+  // GET deadlines and modules from backend
+  const reloadData = useCallback(async () => {
+    setIsLoading(true);
+    setApiError("");
+
+    try {
+      const [deadlineData, moduleData] = await Promise.all([
+        requestJson("/api/deadlines"),
+        requestJson("/api/modules"),
+      ]);
+
+      setDeadlines(deadlineData.deadlines);
+      setModules(moduleData.modules);
+    } catch (error) {
+      setApiError(error.message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Load backend data when application starts
+  useEffect(() => {
+    reloadData();
+  }, [reloadData]);
+
+  // POST new deadline to backend
+  const addDeadline = async (draft) => {
+    const data = await requestJson("/api/deadlines", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        moduleId: draft.moduleId,
+        title: draft.title.trim(),
+        type: draft.type,
+        complexity: draft.complexity,
+        date: draft.date,
+        time: "23:59",
+      }),
+    });
+
+    const newDeadline = data.deadline;
+
+    // Update frontend after successful save
     setDeadlines((items) =>
-      [...items, deadline].sort((a, b) => a.date.localeCompare(b.date)),
+      [
+        ...items.filter(
+          (item) => item.id !== newDeadline.id
+        ),
+        newDeadline,
+      ].sort((a, b) =>
+        `${a.date}${a.time}`.localeCompare(
+          `${b.date}${b.time}`
+        )
+      )
     );
+
+    // Add local notification
     setNotifications((items) => [
       {
         id: crypto.randomUUID(),
         title: "New deadline coordinated",
-        message: `${draft.moduleId} · ${draft.title} is scheduled for ${draft.date}. Saved locally; no external messages were sent.`,
+        message: `${newDeadline.moduleId} · ${newDeadline.title} is scheduled for ${newDeadline.date}. Saved in the local backend. No external messages were sent.`,
         category: "Deadlines",
         read: false,
         time: "Just now",
       },
       ...items,
     ]);
+
     setProposal(null);
-    notify("Deadline confirmed in this demo workspace.");
+
+    notify("Deadline saved successfully!");
+
+    return newDeadline;
   };
+
   return (
     <AppContext.Provider
       value={{
         role,
         setRole,
+
         deadlines,
         setDeadlines,
+
         modules,
         setModules,
+
         users,
         setUsers,
+
         notifications,
         setNotifications,
+
         proposal,
         setProposal,
+
         preferences,
         setPreferences,
+
         systemSettings,
         setSystemSettings,
+
         toast,
         setToast,
         notify,
+
         addDeadline,
+
+        isLoading,
+        apiError,
+        reloadData,
       }}
     >
       {children}
