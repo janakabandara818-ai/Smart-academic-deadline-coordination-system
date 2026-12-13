@@ -1,0 +1,290 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: '24.24.0'
+  BUN_VERSION: '1.4.5'
+
+jobs:
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-frontend-${{ hashFiles('frontend/package-lock.json') }}
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - name: Frontend unit tests
+        run: bun run test | tee frontend-unit.tap
+      - name: Production build
+        run: bun run build
+      - name: Install Chrome and system dependencies
+        run: bun x --bun playwright install --with-deps chrome
+      - name: Browser tests
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/junit.xml
+        run: bun run test:ui --reporter=list,junit --trace retain-on-failure
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: frontend-reports-${{ github.run_attempt }}
+          path: |
+            frontend/frontend-unit.tap
+            frontend/test-results/
+          retention-days: 7
+
+  backend:
+    name: Backend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-backend-${{ hashFiles('backend/package-lock.json') }}
+      - run: bun install --frozen-lockfile
+      - name: Backend syntax check
+        run: find src -name '*.js' -print0 | xargs -0 -n 1 node --check
+      - name: Backend unit and API tests
+        run: bun run test --test-reporter=tap | tee backend.tap
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-reports-${{ github.run_attempt }}
+          path: backend/backend.tap
+          retention-days: 7
+
+  security:
+    name: Source security checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install verified scanner releases
+        run: |
+          for tool in actionlint gitleaks trivy; do
+            bash scripts/ci/install-tool.sh "$tool" "$RUNNER_TEMP/ci-tools"
+          done
+          echo "$RUNNER_TEMP/ci-tools" >> "$GITHUB_PATH"
+      - name: Validate GitHub Actions and Compose configuration
+        run: |
+          actionlint
+          docker compose config --quiet
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Test CI gating, artifact checks and publishing
+        run: |
+          bun tests/ci/workflow-conditions.mjs
+          bash tests/ci/replay-publishing.sh .
+          bun tests/ci/artifact-verification.mjs
+      - name: Detect committed secrets
+        run: |
+          for path in .env frontend/.env.production backend/.env frontend/src/example.pem; do
+            git check-ignore --quiet --no-index "$path"
+          done
+          tracked=$(git ls-files -- ':(glob)**/.env*' ':(glob)**/.npmrc' ':(glob)**/*.pem' \
+            ':(glob)**/*.key' ':(glob)**/*.p12' ':(glob)**/*.pfx' \
+            ':(glob)**/*service-account*.json' ':(glob)**/*firebase-adminsdk*.json' \
+            ':(glob)**/serviceAccountKey.json' ':(exclude,glob)**/.env.example')
+          if [[ -n "$tracked" ]]; then
+            echo 'Credential-shaped files are tracked. Review the committed filenames.' >&2
+            exit 1
+          fi
+          gitleaks git --redact=100 --log-opts='--all' .
+      - name: Scan frontend and backend dependencies
+        run: |
+          status=0
+          for service in frontend backend; do
+            bash scripts/ci/scan.sh fs "$service" || status=1
+          done
+          exit "$status"
+
+  containers:
+    name: Container checks
+    needs: [frontend, backend, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      FRONTEND_IMAGE: sadcs-frontend:ci
+      BACKEND_IMAGE: sadcs-backend:ci
+      IMAGE_REVISION: ${{ github.sha }}
+      COMPOSE_PROJECT_NAME: sadcs-ci
+    outputs:
+      bundle-checksum: ${{ steps.bundle.outputs.checksum }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build amd64 images
+        env:
+          BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
+        run: docker compose build --pull
+      - name: Run container smoke checks
+        run: |
+          docker compose up --no-build --pull never --wait --wait-timeout 60
+          node scripts/ci/smoke.mjs
+      - name: Verify backend Node.js security release
+        run: bash scripts/ci/check-node-runtime.sh "$BACKEND_IMAGE" "$NODE_VERSION"
+      - name: Record validated image identities and save archives
+        id: bundle
+        run: |
+          bundle="$RUNNER_TEMP/validated"
+          mkdir "$bundle"
+          printf '%s\n' "$GITHUB_SHA" > "$bundle/revision"
+          for service in frontend backend; do
+            image="sadcs-$service:ci"
+            archive="$bundle/$service.tar"
+            docker image inspect --format '{{.Id}}' "$image" | tee "$bundle/$service.id"
+            docker image save -o "$archive" "$image"
+            config=$(tar -xOf "$archive" manifest.json | jq -er 'if length == 1 then .[0].Config else error("Expected one image") end')
+            config_sha=$(tar -xOf "$archive" "$config" | sha256sum | cut -d ' ' -f 1)
+            printf 'sha256:%s\n' "$config_sha" | tee "$bundle/$service.config-digest"
+          done
+          (
+            cd "$bundle"
+            sha256sum revision frontend.{id,tar,config-digest} backend.{id,tar,config-digest} > SHA256SUMS
+            echo "checksum=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          )
+      - name: Scan both saved images
+        run: |
+          bash scripts/ci/install-tool.sh trivy "$RUNNER_TEMP/ci-tools"
+          export PATH="$RUNNER_TEMP/ci-tools:$PATH"
+          status=0
+          for service in frontend backend; do
+            bash scripts/ci/scan.sh image "$RUNNER_TEMP/validated/$service.tar" || status=1
+          done
+          exit "$status"
+      - name: Capture Compose logs
+        if: failure()
+        run: docker compose logs --no-color > compose.log 2>&1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: container-logs-${{ github.run_attempt }}
+          path: compose.log
+          retention-days: 7
+      - name: Remove containers and network
+        if: always()
+        run: docker compose down --volumes --remove-orphans --timeout 10
+      - name: Transfer verified images for main publishing
+        id: upload
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DOCKERHUB_PUBLISH_ENABLED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-images-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validated/
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 1
+
+  gate:
+    name: CI quality gate
+    if: always()
+    needs: [frontend, backend, security, containers]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Require each mandatory job to succeed
+        env:
+          JOB_RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length == 4 and all(.[]; . == "success")' <<< "$JOB_RESULTS"
+
+  publish:
+    name: Publish validated main images
+    needs: [gate, containers]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.containers.result == 'success' && vars.DOCKERHUB_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: dockerhub-publish
+      cancel-in-progress: false
+    environment: dockerhub-publish
+    steps:
+      - name: Validate artifact reference
+        env:
+          ARTIFACT_ID: ${{ needs.containers.outputs.artifact-id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /scripts/ci/publish.sh
+          sparse-checkout-cone-mode: false
+      - name: Download this run's validated images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.containers.outputs.artifact-id }}
+          path: ${{ runner.temp }}/validated
+      - name: Verify and load archives
+        working-directory: ${{ runner.temp }}/validated
+        env:
+          EXPECTED_CHECKSUM: ${{ needs.containers.outputs.bundle-checksum }}
+        run: |
+          [[ "$EXPECTED_CHECKSUM" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$EXPECTED_CHECKSUM" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          test "$(cat revision)" = "$GITHUB_SHA"
+          for service in frontend backend; do
+            docker image load -i "$service.tar"
+            image="sadcs-$service:ci"
+            test "$(docker image inspect --format '{{.Id}}' "$image")" = "$(cat "$service.id")"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$GITHUB_SHA"
+          done
+      - name: Authenticate and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          VALIDATED_DIR: ${{ runner.temp }}/validated
+        run: bash scripts/ci/publish.sh
