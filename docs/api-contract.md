@@ -37,9 +37,12 @@ Data is sandbox data kept in server memory. It resets when the server restarts (
 | title | Yes | 3 to 120 characters |
 | type | Yes | Quiz, Lab, Assignment or Project |
 | complexity | Yes | Low, Medium or High |
-| date | Yes | Real calendar date in `YYYY-MM-DD` format |
+| date | Yes | Valid Gregorian calendar date in `YYYY-MM-DD` format, including leap-year rules |
 | time | No | `HH:mm` (24-hour). Default `23:59` |
-| description | No | Up to 500 characters |
+| description | No | String up to 500 characters after trimming. Omission defaults to `""`. An empty string is valid. |
+
+A supplied non-string description, including `null`, returns HTTP 400 with
+`description` in `details`.
 
 ### 201 Created
 
@@ -53,7 +56,7 @@ Data is sandbox data kept in server memory. It resets when the server restarts (
     "complexity": "Medium",
     "date": "2026-11-19",
     "time": "17:00",
-    "description": "",
+    "description": "Optional notes",
     "source": "SADCS sandbox"
   }
 }

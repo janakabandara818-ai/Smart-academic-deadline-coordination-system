@@ -36,6 +36,6 @@ app.use((error, req, res, next) => {
 });
 
 // Local development only (Sprint 1 sample-data prototype)
-app.listen(PORT, '127.0.0.1', () => {
+export const server = app.listen(PORT, '127.0.0.1', () => {
   console.log(`Backend running at http://localhost:${PORT}`);
 });

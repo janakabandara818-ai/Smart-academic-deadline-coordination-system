@@ -58,8 +58,11 @@ curl -X POST http://127.0.0.1:5030/api/deadlines \
 
 A valid deadline returns HTTP 201 with the saved `deadline`. Invalid data, such as
 an impossible date (`2026-02-30`) or an unknown module, returns HTTP 400 with a
-`details` list naming each wrong field. Full request and response examples are in
-[the API contract](../docs/api-contract.md).
+`details` list naming each wrong field. Dates use `YYYY-MM-DD` and follow
+Gregorian leap-year rules. The optional `description` must be a string when
+supplied, and defaults to an empty string when omitted. A supplied non-string
+value returns HTTP 400 with a `description` error. See
+[the API contract](../docs/api-contract.md) for request and response examples.
 
 Malformed JSON returns HTTP 400 with a safe JSON error. Other request-parser
 errors retain their HTTP status without exposing internal error details. JSON

@@ -9,7 +9,8 @@ const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 function isRealDate(value) {
   if (!DATE_PATTERN.test(value)) return false;
   const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return (
     date.getUTCFullYear() === year &&
     date.getUTCMonth() === month - 1 &&
@@ -30,7 +31,6 @@ export function validateNewDeadline(body) {
   const moduleId = typeof body.moduleId === 'string' ? body.moduleId.trim().toUpperCase() : '';
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   const time = body.time === undefined ? '23:59' : body.time;
-  const description = typeof body.description === 'string' ? body.description.trim() : '';
 
   const moduleIds = findAllModules().map((m) => m.id);
   if (!moduleIds.includes(moduleId)) add('moduleId', `Must be one of: ${moduleIds.join(', ')}`);
@@ -39,6 +39,13 @@ export function validateNewDeadline(body) {
   if (!COMPLEXITIES.includes(body.complexity)) add('complexity', `Must be one of: ${COMPLEXITIES.join(', ')}`);
   if (typeof body.date !== 'string' || !isRealDate(body.date)) add('date', 'Must be a real date in YYYY-MM-DD format');
   if (typeof time !== 'string' || !TIME_PATTERN.test(time)) add('time', 'Must be a time in HH:mm format');
+
+  let description = '';
+  if (typeof body.description === 'string') {
+    description = body.description.trim();
+  } else if (body.description !== undefined) {
+    add('description', 'Must be a string');
+  }
   if (description.length > 500) add('description', 'Must be 500 characters or fewer');
 
   if (errors.length > 0) return { errors };
