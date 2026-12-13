@@ -6,9 +6,7 @@ The 13 December 2026 remediation stayed on `ci/SADC-122-deadline-workflow`
 at base `f2863e1964605b6a622673611cc8f588f005b93f`. A read-only remote query
 returned the same `origin/develop` SHA. PR #6 is open at the previously tested
 `1db98ce1c64eff67f3c9185a44ae3192f6f76c8f`. The four browser failures from its
-API-enabled run remain an integration dependency. GitHub's publishing-variable
-API returned 404 to the current account. This does not establish whether the
-variable is absent or inaccessible. Verify it remains unset or false in Settings.
+API-enabled run remain an integration dependency.
 
 The retained PR #6 failures cover the planner action, fixture-based list
 fidelity, the empty-module reset, and the empty-dataset status. The current
@@ -46,7 +44,7 @@ fidelity, the empty-module reset, and the empty-dataset status. The current
 | Frontend workload TAP | Eight individual results and eight passes. The TAP reporter is a Node option before the test filename. Passing the reporter after the filename had left the replay using the default reporter. |
 | Frontend build and Playwright | Frozen install, lint, production build and ten Chrome browser tests passed under Node 24.24.0. |
 | Backend | Frozen install, syntax check and six unit/API tests passed under Node 24.24.0. |
-| CI regression tests | All 256 gate combinations, 5,376 publish/upload eligibility pairs, 11 publishing mock cases, and eight archive cases passed. Cases use the actual workflow gate, archive step and publishing script. |
+| CI regression tests | The publishing-policy update passed all 256 gate combinations, 1,792 publish/upload eligibility pairs, 11 publishing mock cases, and eight archive cases. Cases use the actual workflow gate, archive step and publishing script. |
 | Static and source security checks | actionlint, ShellCheck, Hadolint, Compose config, Gitleaks history and both Trivy dependency scans passed locally. |
 | Backend runtime gate | Actual image and official release feed passed. Local fixtures rejected 24.22.0 and an unavailable release feed with exit codes 5 and 1. |
 | Final container build and startup | Rootless Docker 29.10.1, Compose 5.8.1 and Buildx 0.39.1 built both images. Both containers became healthy and passed the SPA, API, and CORS smoke checks. |
@@ -160,7 +158,7 @@ access resolved both the browser startup failure and backend API test failure.
 | `bash scripts/ci/scan.sh fs <service-dir>` with manifests only | 0, 0 | Trivy 0.77.0 with DB schema 2 updated 13:00:50 UTC on 13 December. Frontend 75 packages, backend 68, no reported advisories. The GHCR mirror supplied the DB. |
 | `bun audit` after temporary lockfile conversion | 0, 0 | Supplemental npm advisory check reported no vulnerabilities in 75 frontend and 68 backend packages. |
 | Isolated frontend test and build failures | 1 each, as expected | Injected assertion failure propagated through the workflow's Bash pipefail semantics. Invalid source failed Vite. Both mutations were confined to a temporary copy. |
-| Workflow condition and publishing simulations | 0 | 336 event/prerequisite/opt-in cases, explicit workflow cancellation, image transfer opt-in checks, and eight mocked publishing paths. Covered fresh, matching retry, conflicting commit tag, registry lookup denial, partial push, stale main, main advance during upload, and failed authentication. No real registry writes. |
+| Workflow condition and publishing simulations | 0 | Event and prerequisite cases, explicit workflow cancellation, image transfer checks, and eight mocked publishing paths. Covered fresh, matching retry, conflicting commit tag, registry lookup denial, partial push, stale main, main advance during upload, and failed authentication. No real registry writes. |
 
 A verification copy initially lacked its tracked frontend `.gitignore`, causing
 Oxlint to scan `node_modules`. Repeating with the repository's ignore file led to
@@ -259,8 +257,9 @@ The backend needs no database service. One Actions workflow makes validation
 and publication dependencies visible in one run. Rebuilding in the publish
 job would create a separate image, so the workflow transfers the already scanned
 archives. The manifest check uses the archive configuration digest because
-Docker Engine image IDs vary by image store. The repository-level distribution
-flag guards both artifact upload and the environment-protected publishing job.
+Docker Engine image IDs vary by image store. The container job uploads the
+verified archives on successful pushes to `main`. The environment-protected
+publishing job starts automatically after the aggregate gate passes.
 Independent review is the control
 for workflow-administration changes, with concrete CODEOWNERS entries pending
 team assignment.
@@ -277,8 +276,8 @@ team assignment.
 > validation, container smoke checks, and exact-image vulnerability and
 > secret scanning.
 >
-> A protected environment gates main-only publication to the two authorized
-> public Docker Hub repositories. The workflow validates same-run artifact
+> Successful pushes to main automatically publish to the two public Docker Hub
+> repositories through a protected environment. The workflow validates same-run artifact
 > hashes and image provenance, writes commit tags first, and promotes latest
 > by manifest digest after checking current main. Review the registry failure
 > paths and changes to workflow and credential boundaries.
@@ -288,8 +287,8 @@ team assignment.
 > verification tables for local evidence and the pending hosted Actions
 > and registry evidence. PR #6 needs browser
 > test updates for the API-backed frontend. A repository owner must set
-> branch protections, migrate the token, restrict the environment, and
-> enable publishing after public-distribution authorization.
+> branch protections, migrate the token, restrict the environment, and confirm
+> public-distribution authorization before merging the workflow into main.
 >
 > Tracks SADC-122 and the CI-related checks from SADC-58.
 

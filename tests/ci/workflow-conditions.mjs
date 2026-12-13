@@ -21,9 +21,9 @@ const combinations = jobs.gate.needs.reduce(
   [[]],
 );
 const checkGate = jobs.gate.steps[0].run;
-const publish = new Function('success', 'github', 'needs', 'vars', `return (${jobs.publish.if})`);
+const publish = new Function('success', 'github', 'needs', `return (${jobs.publish.if})`);
 const uploadCondition = jobs.containers.steps.find((step) => step.id === 'upload').if;
-const upload = new Function('success', 'github', 'vars', `return (${uploadCondition})`);
+const upload = new Function('success', 'github', `return (${uploadCondition})`);
 const events = [
   ['push', 'refs/heads/main', true],
   ['push', 'refs/heads/develop', false],
@@ -47,18 +47,14 @@ for (const results of combinations) {
   };
 
   for (const [event_name, ref, mainPush] of events) {
-    for (const flag of ['true', 'false', '']) {
-      const event = { event_name, ref };
-      const vars = { DOCKERHUB_PUBLISH_ENABLED: flag };
-      const eligible = mainPush && allPassed && flag === 'true';
-      assert.equal(publish(() => allPassed, event, needs, vars), eligible);
-      assert.equal(upload(() => allPassed, event, vars), eligible);
-      eligibilityCases++;
-    }
+    const event = { event_name, ref };
+    const eligible = mainPush && allPassed;
+    assert.equal(publish(() => allPassed, event, needs), eligible);
+    assert.equal(upload(() => allPassed, event), eligible);
+    eligibilityCases++;
   }
   assert.equal(publish(() => false,
-    { event_name: 'push', ref: 'refs/heads/main' }, needs,
-    { DOCKERHUB_PUBLISH_ENABLED: 'true' }), false);
+    { event_name: 'push', ref: 'refs/heads/main' }, needs), false);
 }
 
 console.log(`Verified ${combinations.length} gate combinations and ${eligibilityCases} pairs of publish/upload eligibility assertions.`);

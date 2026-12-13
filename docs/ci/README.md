@@ -159,15 +159,16 @@ through an authorized release. Do not grant Delete or Sandbox access.
 ## Docker Hub publishing
 
 Both repositories are public. Obtain team authorization for public distribution
-before enabling the publishing flag.
+before merging the publishing workflow into `main`.
 
 - [praveenkarunarathne/sadcs-frontend](https://hub.docker.com/r/praveenkarunarathne/sadcs-frontend)
 - [praveenkarunarathne/sadcs-backend](https://hub.docker.com/r/praveenkarunarathne/sadcs-backend)
 
-Only a successful push workflow for `refs/heads/main` can publish. Its archive
-artifact is selected by ID from the same run. People with repository read
-access can download the short-lived artifact. Image artifact upload and
-publishing both require the public-distribution opt-in. The publishing job checks the
+Publication starts automatically when a push to `refs/heads/main` passes all
+mandatory checks. The workflow uploads release archives on successful main
+pushes, and the publishing job selects the artifact by ID from the same run.
+People with repository read access can download the short-lived artifact.
+The publishing job checks the
 archive hashes, source revision, loaded image IDs and OCI revision labels. It
 loads the archived images for transfer to the registry. The final publish step
 authenticates with a short-lived local Docker config and passes the token over
@@ -230,14 +231,12 @@ the next release. Avoid overwriting an existing commit tag during recovery.
    list actual GitHub accounts in `CODEOWNERS` and enable required code-owner
    review. The ruleset applies to this public repository under current GitHub
    plans. Confirm the configured rules in Settings.
-3. Under **Settings → Secrets and variables → Actions → Variables**, keep
-   `DOCKERHUB_PUBLISH_ENABLED` unset or set to `false` while setting up
-   publishing. In **Settings → Environments**, create `dockerhub-publish`. Under
+3. In **Settings → Environments**, create `dockerhub-publish`. Under
    **Deployment branches and tags**, choose **Selected branches and tags**.
    Add a **Branch** rule for exact `main` and leave the tag allowlist empty.
-   Configure independent required reviewers, prevent self-review, and disable
-   administrator bypass where supported. GitHub uses environment deployment
-   records for these controls. The job only publishes image manifests and layers.
+   Enforce independent review through the branch rules before changes reach
+   `main`. GitHub uses environment deployment records for these controls.
+   The job only publishes image manifests and layers.
 4. Have the Docker Hub owner create a replacement token with Read/Write access,
    or use the current token if its owner still has it securely. In
    **Settings → Environments → dockerhub-publish → Environment secrets**, add
@@ -247,16 +246,9 @@ the next release. Avoid overwriting an existing commit tag during recovery.
    confirm `DOCKERHUB_USERNAME` and `DOCKERHUB_NAMESPACE` remain repository
    variables with value `praveenkarunarathne`. The personal token may grant write
    access to other repositories in the account.
-5. Once the team authorizes public distribution and the owner verifies the
-   branch, reviewer and secret restrictions, add repository variable
-   `DOCKERHUB_PUBLISH_ENABLED` with value `true` under
-   **Settings → Secrets and variables → Actions → Variables**.
-   This flag enables image artifacts as well as the protected publish job.
-   If restrictions cannot be enforced, leave publication disabled and use a
-   registry identity limited to these repositories behind an equivalent
-   protected publishing process.
-6. Capture the first PR and `develop` push run URLs and verify publication was
-   skipped. Then capture the first authorized successful `main` run and its
+5. Verify these settings and team authorization before merging the workflow
+   into `main`. Capture the first PR and `develop` push run URLs and verify
+   publication was skipped. Then capture the first successful `main` run and its
    digest pair. Pull and smoke-test both images at that revision.
 
 References
