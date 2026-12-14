@@ -52,6 +52,9 @@ jobs:
         run: bun run build
       - name: Install Chrome and system dependencies
         run: bun x --bun playwright install --with-deps chrome
+      - name: Install backend dependencies for browser tests
+        working-directory: backend
+        run: bun install --frozen-lockfile
       - name: Browser tests
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/junit.xml

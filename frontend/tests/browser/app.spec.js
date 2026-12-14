@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
+import { DEADLINES_URL, waitForApiResponse } from "./api.js";
 
-test("lecturer dashboard and planner stay active while analysis is coming soon", async ({
+test("lecturer dashboard and planner save a deadline through the backend API", async ({
   page,
 }) => {
   const errors = [];
@@ -20,21 +21,70 @@ test("lecturer dashboard and planner stay active while analysis is coming soon",
   await expect(
     page.getByRole("heading", { name: "Plan a New Deadline" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /Analyze & get suggestions/ }).click();
+  const save = page.getByRole("button", { name: "Save sample deadline" });
+  await expect(save).toBeEnabled();
+  await expect(
+    page.getByRole("combobox", { name: /Module \/ course/ }),
+  ).toHaveValue("CS3202");
+
+  // An empty title is blocked by the browser before any request is sent.
+  await save.click();
   await expect(page).toHaveURL(/\/planner$/);
   const title = page.getByRole("textbox", { name: /Assignment title/ });
   await title.fill("   ");
-  await page.getByRole("button", { name: /Analyze & get suggestions/ }).click();
+  await save.click();
   await expect(page.getByRole("alert")).toHaveText(
     "Please complete all required fields.",
   );
-  await title.fill("Test Group Project");
-  await page.getByRole("button", { name: /Analyze & get suggestions/ }).click();
-  await expect(page).toHaveURL(/\/analysis$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Workload Analysis \u2013 Coming Soon",
-  );
-  await page.getByRole("link", { name: "Back to Dashboard" }).click();
+
+  // The in-memory backend keeps this record for the rest of the run, so the
+  // title is unique and other specs never depend on the shared deadline count.
+  const deadlineTitle = `Browser Planner Check ${Date.now()}`;
+  await title.fill(deadlineTitle);
+  await page.getByRole("combobox", { name: /Assignment type/ }).selectOption("Lab");
+  await page.getByRole("combobox", { name: /Complexity/ }).selectOption("Medium");
+  await page.getByLabel(/Proposed deadline/).fill("2026-12-04");
+  const created = waitForApiResponse(page, DEADLINES_URL, "POST");
+  await save.click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON()).toEqual({
+    moduleId: "CS3202",
+    title: deadlineTitle,
+    type: "Lab",
+    complexity: "Medium",
+    date: "2026-12-04",
+    time: "23:59",
+  });
+  const { deadline } = await response.json();
+  expect(deadline).toMatchObject({
+    moduleId: "CS3202",
+    title: deadlineTitle,
+    type: "Lab",
+    complexity: "Medium",
+    date: "2026-12-04",
+    time: "23:59",
+    source: "SADCS sandbox",
+  });
+
+  await expect(page).toHaveURL(/\/calendar$/);
+  await expect(
+    page.locator(".toast").getByText("Deadline saved successfully!"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: new RegExp(`CS3202 – ${deadlineTitle}`) }),
+  ).toBeVisible();
+
+  // A fresh GET from the backend still returns the saved deadline.
+  const reloaded = waitForApiResponse(page, DEADLINES_URL);
+  await page.reload();
+  const { deadlines } = await (await reloaded).json();
+  expect(deadlines.filter((item) => item.id === deadline.id)).toHaveLength(1);
+  await expect(
+    page.getByRole("button", { name: new RegExp(`CS3202 – ${deadlineTitle}`) }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: /Welcome.*Dr\. Perera/ }),
   ).toBeVisible();
@@ -43,6 +93,28 @@ test("lecturer dashboard and planner stay active while analysis is coming soon",
     "Assignment Deadlines",
   );
   expect(errors).toEqual([]);
+});
+
+test("planner shows backend validation errors without saving", async ({ page }) => {
+  await page.route(DEADLINES_URL, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 400,
+          headers: { "access-control-allow-origin": "http://127.0.0.1:5173" },
+          json: {
+            error: "Invalid deadline data",
+            details: [{ field: "date", message: "Must be a real date in YYYY-MM-DD format" }],
+          },
+        })
+      : route.fallback(),
+  );
+  await page.goto("/planner");
+  await page.getByRole("textbox", { name: /Assignment title/ }).fill("Rejected Draft");
+  await page.getByRole("button", { name: "Save sample deadline" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Must be a real date in YYYY-MM-DD format",
+  );
+  await expect(page).toHaveURL(/\/planner$/);
 });
 
 test("reference layout stays compact and pages fit narrow phones, tablets and laptops", async ({

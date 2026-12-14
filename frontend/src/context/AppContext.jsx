@@ -7,8 +7,8 @@ import {
   initialUsers,
 } from "../data/mockData";
 
-// Sprint 2 local backend API
-const API_BASE = "http://localhost:5030";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:5030")
+  .replace(/\/+$/, "");
 
 // Send requests to the backend
 async function requestJson(path, options = {}) {
@@ -18,7 +18,7 @@ async function requestJson(path, options = {}) {
     response = await fetch(`${API_BASE}${path}`, options);
   } catch {
     throw new Error(
-      "Cannot connect to the backend. Make sure it is running on localhost:5030."
+      `Cannot connect to the backend. Make sure it is running at ${API_BASE}.`
     );
   }
 
