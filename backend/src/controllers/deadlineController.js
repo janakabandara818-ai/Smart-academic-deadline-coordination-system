@@ -1,5 +1,6 @@
-import { findAllDeadlines, findAllModules } from '../repositories/deadlineRepository.js';
+import { findAllDeadlines, findAllModules, saveDeadline } from '../repositories/deadlineRepository.js';
 import { filterDeadlines } from '../services/deadlineService.js';
+import { validateNewDeadline } from '../validators/deadlineValidator.js';
 import { SAMPLE_DATA_LABEL } from '../fixtures/sampleData.js';
 
 // GET /api/deadlines            → all modules
@@ -20,6 +21,21 @@ export function getDeadlines(req, res) {
     console.error('Failed to filter deadlines:', error);
     return res.status(500).json({ error: 'Unable to retrieve deadlines' });
   }
+}
+
+// POST /api/deadlines → lecturer creates a new deadline
+export function createDeadline(req, res) {
+  const { errors, value } = validateNewDeadline(req.body);
+
+  if (errors) {
+    return res.status(400).json({
+      error: 'Invalid deadline data',
+      details: errors
+    });
+  }
+
+  const deadline = saveDeadline(value);
+  return res.status(201).json({ deadline });
 }
 
 // GET /api/modules → module list (Planner dropdown, Dashboard count)

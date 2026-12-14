@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$MOCK_STATE/docker.calls"
+case "$1 $2" in
+  'login docker.io')
+    [[ ! -v DOCKERHUB_TOKEN ]]
+    [[ "$(cat)" == simulation-stdin ]]
+    [[ "$SCENARIO" != login-failed ]]
+    ;;
+  'image inspect') printf 'sha256:%064d\n' 1 ;;
+  'tag '*) ;;
+  'push '*)
+    [[ "$2 $3" == "--platform linux/amd64" ]]
+    shift 2
+    [[ "$SCENARIO" != partial || "$2" != *backend* ]] || exit 1
+    touch "$MOCK_STATE/${2##*/}"
+    ;;
+  'buildx imagetools')
+    target="${!#}"
+    if [[ "$3" == create ]]; then
+      tag=${6:?}
+      [[ "$5" == --tag && "$tag" == *:latest ]]
+      [[ "$SCENARIO" != promotion-failed || "$tag" != *backend* ]] || exit 1
+    elif [[ "$4" == --raw ]]; then
+      if [[ "$SCENARIO" == conflict ]]; then id=9; else id=1; fi
+      printf '{"config":{"digest":"sha256:%064d"}}\n' "$id"
+    elif [[ "$SCENARIO" == denied ]]; then
+      echo 'unauthorized' >&2
+      exit 1
+    elif [[ "$SCENARIO" == bad-digest ]]; then
+      echo 'invalid-digest'
+    elif [[ "$SCENARIO" == promotion-mismatch && "$target" == *:latest ]]; then
+      printf 'sha256:%064d\n' 8
+    elif [[ "$target" == *:sha-* && "$SCENARIO" != already && "$SCENARIO" != conflict && ! -e "$MOCK_STATE/${target##*/}" ]]; then
+      printf 'ERROR: %s: not found\n' "$target" >&2
+      exit 1
+    else
+      printf 'sha256:%064d\n' 2
+    fi
+    ;;
+  *) printf 'Unexpected Docker mock call %s\n' "$*" >&2; exit 2 ;;
+esac
